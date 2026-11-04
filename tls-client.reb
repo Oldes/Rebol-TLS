@@ -474,6 +474,9 @@ prepare-client-hello: function [
         unless session-id [
             binary/write session-id: make binary! 32 [RANDOM-BYTES 32]
         ]
+        unless locale-random [
+            binary/write locale-random: make binary! 32 [RANDOM-BYTES 32]
+        ]
 
         binary/write out [
             UI8       22                  ; protocol type (22=Handshake)
@@ -484,12 +487,7 @@ prepare-client-hello: function [
             UI24      :length-message     ; protocol message length
             UI16      :legacy-version     ; legacy supported client version (TLS1.2)
             
-            ;-- It's not recommended to use unix-time timestamp here anymore!
-            ;-- https://datatracker.ietf.org/doc/html/draft-mathewson-no-gmtunixtime-00
-            ;@@ UNIXTIME-NOW RANDOM-BYTES 28  ; random struct
-            ;-- So let's use just fully random struct..
-            RANDOM-BYTES 32               ; random struct
-
+                      :locale-random      ; random struct
             UI8BYTES  :session-id         ; session ID length
             UI16BYTES :suported-cipher-suites-binary
             UI8       1                   ; compression method length
@@ -499,8 +497,7 @@ prepare-client-hello: function [
         ]
 
         out/buffer: head out/buffer
-        
-        locale-random: copy/part (at out/buffer 12) 32
+
         ;; Count the handshake message (without the 5 bytes of the record header)
         TLS-update-messages-hash/part ctx (at out/buffer 6) (4 + length-message)
         log-more [

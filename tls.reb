@@ -6,8 +6,8 @@ Rebol [
     Author: "Oldes"
     License: MIT ;= SPDX-License-Identifier
     Home:    https://github.com/Oldes/Rebol-TLS
-    Version: 0.13.0
-    Date:    28-Oct-2026
+    Version: 0.13.1
+    Date:    4-Nov-2026
 ]
 try [do "_: #(none)"] ;; backward compatibility
 #include %tls-context.reb
