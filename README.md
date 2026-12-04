@@ -4,7 +4,7 @@
 [![Gitter](https://badges.gitter.im/rebol3/community.svg)](https://app.gitter.im/#/room/#Rebol3:gitter.im)
 [![Zulip](https://img.shields.io/badge/zulip-join_chat-brightgreen.svg)](https://rebol.zulipchat.com/#narrow/stream/371632-Rebol.2FHTTPd)
 
-# Rebol/TLS: Transport Layer Security for [Rebol3][1]
+# Rebol/TLS: Transport Layer Security for [Rebol3][1] (Version 3.22.20 and newer)
 
 Rebol/TLS is a pure Rebol3 implementation of the Transport Layer Security (TLS) protocol, version 1.3. It provides a `tls://` scheme that enables Rebol applications to establish secure, encrypted communication channels over TCP. This implementation offers both client-side and server-side TLS functionalities, allowing developers to build secure clients and servers entirely within the Rebol environment.
 

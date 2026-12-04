@@ -9,6 +9,7 @@ Rebol [
     Home:    https://github.com/Oldes/Rebol-TLS
     Version: 0.14.0
     Date:    4-Dec-2026
+    Needs:   3.22.20 ;; Changes in cryptography!
 ]
 try [do "_: #(none)"] ;; backward compatibility
 #include %tls-context.reb

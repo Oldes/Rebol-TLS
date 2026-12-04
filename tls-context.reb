@@ -157,7 +157,7 @@ TLS-init-cipher-suite: func [
         opt "TLS_"
         opt [copy key-method to "_WITH_" 6 skip (ctx/key-method: to word! key-method)] ; used up to TLS1.2
         copy cipher [
-              "CHACHA20-POLY1305" (ctx/crypt-size: 32 ctx/IV-size: 12 ctx/block-size: 16  )
+              "CHACHA20-POLY1305" (ctx/crypt-size: 32 ctx/IV-size: 12 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13 )
             | "AES-256-GCM"  (ctx/crypt-size: 32 ctx/IV-size: 4 ctx/IV-size-dynamic: 8 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13 )
             | "AES-128-GCM"  (ctx/crypt-size: 16 ctx/IV-size: 4 ctx/IV-size-dynamic: 8 ctx/tag-length: ctx/block-size: 16 ctx/aad-length: 13 )
             | "AES-128-CBC"  (ctx/crypt-size: 16 ctx/IV-size: 16 ctx/block-size: 16  ) ; more common than AES-256-CBC

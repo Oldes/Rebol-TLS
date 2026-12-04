@@ -230,30 +230,24 @@ wrap-record: func [
         UI16  :legacy-version  ;; Legacy record version (0#0303 for TLS 1.2)
         UI16  :length          ;; Total length including auth tag
     ]
-    ;; Handle different AEAD cipher nonce construction
-    if crypt-method != 'CHACHA20-POLY1305 [
-        ;; Most AEAD ciphers (AES-GCM, AES-CCM) use IV XOR sequence_number
-        
-        ;; IV of the current write epoch (switched together with the encrypt-port key),
-        ;; so it is correct for any content type (also for alerts or post-handshake messages)
-        nonce: append clear #{} locale-IV
-        ;; Format write sequence number as 12-byte big-endian value
-        ;; (padded with zeros to match IV length)
-        seq-bytes: #{000000000000000000000000}
-        binary/write seq-bytes [ATz 4 UI64BE :seq-write]
-        ;; Create per-record nonce: IV XOR sequence_number
-        ;; This ensures each record has a unique nonce
-        nonce: nonce xor seq-bytes 
-        ;; Configure encryption port with the computed nonce
-        modify encrypt-port 'iv nonce
-        ;; Provide AAD to the AEAD encryption algorithm
-        write encrypt-port aad
-        ;?? nonce ?? aad ?? seq-write
-    ]
+    ;; AEAD nonce construction (AES-GCM and CHACHA20-POLY1305): IV XOR sequence_number
+    ;; IV of the current write epoch (switched together with the encrypt-port key),
+    ;; so it is correct for any content type (also for alerts or post-handshake messages)
+    nonce: append clear #{} locale-IV
+    ;; Format write sequence number as 12-byte big-endian value
+    ;; (padded with zeros to match IV length)
+    seq-bytes: #{000000000000000000000000}
+    binary/write seq-bytes [ATz 4 UI64BE :seq-write]
+    ;; Create per-record nonce: IV XOR sequence_number
+    ;; This ensures each record has a unique nonce
+    nonce: nonce xor seq-bytes 
+    ;; Configure encryption port with the computed nonce
+    modify encrypt-port 'iv nonce
+    ;; Provide AAD to the AEAD encryption algorithm
+    write encrypt-port aad
+    ;?? nonce ?? aad ?? seq-write
     ++ seq-write
-    ;; Note: CHACHA20-POLY1305 uses a different nonce construction method
-    ;; and is handled separately by the encrypt-port implementation
-    
+
     ;; Perform AEAD encryption: plaintext + content_type -> ciphertext + auth_tag
     ;; Returns encrypted data with authentication tag appended
     read update write encrypt-port :plaintext
@@ -283,6 +277,10 @@ encrypt-tls-record: function [
         either is-aead? [
             aad: bin/buffer
             either crypt-method = 'CHACHA20-POLY1305 [
+                ;; RFC 7905: nonce is the IV XOR the (left padded) sequence number
+                nonce: copy #{000000000000000000000000}
+                binary/write nonce [ATz 4 UI64BE :seq-write]
+                modify encrypt-port 'iv locale-hs-IV xor nonce
                 write encrypt-port :aad
                 ; on next line are 3 ops.. encrypting content, counting its MAC and getting the result  
                 encrypted: read update write encrypt-port content
@@ -392,22 +390,10 @@ decrypt-tls-record: func [
             ;?? nonce ?? aad ?? seq-read
             ;; Set up AEAD decryption with AAD
             write  decrypt-port :aad    ;; Provide AAD to decrypt port
-            either crypt-method = 'CHACHA20-POLY1305 [
-                ;; Extract authentication tag (last 16 bytes) from ciphertext
-                mac:  take/last/part data 16
-                ;; Decrypt the ciphertext (without auth tag)
-                data: read write decrypt-port data
-                ;; Verify authentication tag matches computed tag
-                unless equal? mac take decrypt-port [
-                    log-error "Failed to validate MAC after decryption!"
-                    cause-TLS-error 'Bad_record_MAC
-                ]
-            ][
-                ;; The port verifies the tag at the end of the ciphertext
-                if error? data: try [take write decrypt-port data] [
-                    log-error "Failed to validate MAC after decryption!"
-                    cause-TLS-error 'Bad_record_MAC
-                ]
+            ;; The port verifies the tag at the end of the ciphertext
+            try/with [data: take write decrypt-port data] [
+                log-error "Failed to validate MAC after decryption!"
+                cause-TLS-error 'Bad_record_MAC
             ]
             ;; remove possible padding
             trim/tail data
@@ -421,7 +407,12 @@ decrypt-tls-record: func [
             either is-aead? [
                 ;; TLS 1.2 AEAD Mode (GCM, CCM, etc.)
                 ;; For most AEAD ciphers, extract explicit nonce from record
-                if crypt-method <> 'CHACHA20-POLY1305 [
+                either crypt-method = 'CHACHA20-POLY1305 [
+                    ;; RFC 7905: nonce is the IV XOR the (left padded) sequence number
+                    nonce: copy #{000000000000000000000000}
+                    binary/write nonce [ATz 4 UI64BE :seq-read]
+                    modify decrypt-port 'iv remote-hs-IV xor nonce
+                ][
                     ;; Update remote IV with explicit nonce from first 8 bytes
                     change/part skip remote-hs-IV 4 take/part data 8 8
                     modify decrypt-port 'iv remote-hs-IV
@@ -432,23 +423,11 @@ decrypt-tls-record: func [
                 write decrypt-port aad ; AAD chunk
                 log-more ["AAD:      ^[[32m" aad]
 
-                either crypt-method = 'CHACHA20-POLY1305 [
-                    ;; Extract and verify authentication tag
-                    mac: take/last/part data 16 ; expected mac
-                    data: read write decrypt-port data
-                    unless equal? mac tag: take decrypt-port [
-                        log-debug "Failed to validate MAC after decryption!"
-                        log-debug ["Expected:" mac]
-                        log-debug ["Counted: " tag]
-                        critical-error: 'Bad_record_MAC
-                    ]
-                ][
-                    ;; The port verifies the tag at the end of the ciphertext
-                    if error? data: try [take write decrypt-port data] [
-                        log-debug "Failed to validate MAC after decryption!"
-                        critical-error: 'Bad_record_MAC
-                        data: copy #{}
-                    ]
+                ;; The port verifies the tag at the end of the ciphertext
+                try/with [data: take write decrypt-port data] [
+                    log-debug "Failed to validate MAC after decryption!"
+                    critical-error: 'Bad_record_MAC
+                    data: copy #{}
                 ]
             ][
                 ;; TLS 1.2 CBC Mode with HMAC
