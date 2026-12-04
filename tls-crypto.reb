@@ -392,15 +392,22 @@ decrypt-tls-record: func [
             ;?? nonce ?? aad ?? seq-read
             ;; Set up AEAD decryption with AAD
             write  decrypt-port :aad    ;; Provide AAD to decrypt port
-            ;; Extract authentication tag (last 16 bytes) from ciphertext
-            mac:  take/last/part data 16
-            ;; Decrypt the ciphertext (without auth tag)
-            data: read write decrypt-port data
-            ;?? data
-            ;; Verify authentication tag matches computed tag
-            unless equal? mac take decrypt-port [
-                log-error "Failed to validate MAC after decryption!"
-                cause-TLS-error 'Bad_record_MAC
+            either crypt-method = 'CHACHA20-POLY1305 [
+                ;; Extract authentication tag (last 16 bytes) from ciphertext
+                mac:  take/last/part data 16
+                ;; Decrypt the ciphertext (without auth tag)
+                data: read write decrypt-port data
+                ;; Verify authentication tag matches computed tag
+                unless equal? mac take decrypt-port [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
+            ][
+                ;; The port verifies the tag at the end of the ciphertext
+                if error? data: try [take write decrypt-port data] [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
             ]
             ;; remove possible padding
             trim/tail data
@@ -425,14 +432,23 @@ decrypt-tls-record: func [
                 write decrypt-port aad ; AAD chunk
                 log-more ["AAD:      ^[[32m" aad]
 
-                ;; Extract and verify authentication tag
-                mac: take/last/part data 16 ; expected mac
-                data: read write decrypt-port data
-                unless equal? mac tag: take decrypt-port [
-                    log-debug "Failed to validate MAC after decryption!"
-                    log-debug ["Expected:" mac]
-                    log-debug ["Counted: " tag]
-                    critical-error: 'Bad_record_MAC
+                either crypt-method = 'CHACHA20-POLY1305 [
+                    ;; Extract and verify authentication tag
+                    mac: take/last/part data 16 ; expected mac
+                    data: read write decrypt-port data
+                    unless equal? mac tag: take decrypt-port [
+                        log-debug "Failed to validate MAC after decryption!"
+                        log-debug ["Expected:" mac]
+                        log-debug ["Counted: " tag]
+                        critical-error: 'Bad_record_MAC
+                    ]
+                ][
+                    ;; The port verifies the tag at the end of the ciphertext
+                    if error? data: try [take write decrypt-port data] [
+                        log-debug "Failed to validate MAC after decryption!"
+                        critical-error: 'Bad_record_MAC
+                        data: copy #{}
+                    ]
                 ]
             ][
                 ;; TLS 1.2 CBC Mode with HMAC

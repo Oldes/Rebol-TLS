@@ -1,13 +1,14 @@
 Rebol [
     Title:  "TLS Protocol"
     File:   %tls.reb
-    Name:    'tls
-    Type:    'module
+    Name:    tls
+    Type:    module
+    options: [delay]
     Author: "Oldes"
     License: MIT ;= SPDX-License-Identifier
     Home:    https://github.com/Oldes/Rebol-TLS
-    Version: 0.13.1
-    Date:    4-Nov-2026
+    Version: 0.14.0
+    Date:    4-Dec-2026
 ]
 try [do "_: #(none)"] ;; backward compatibility
 #include %tls-context.reb

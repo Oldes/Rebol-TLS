@@ -1,9 +1,9 @@
 REBOL [
-    version: 0.13.0
+    version: 0.14.0
     title: "TLS Protocol"
     name: 'tls
     type: 'module
-    date: 28-Oct-2026
+    date: 4-Dec-2026
     file: %tls.reb
     author: "Oldes"
     License: MIT
@@ -746,11 +746,18 @@ decrypt-tls-record: func [
             nonce: nonce xor seq-bytes
             modify decrypt-port 'iv nonce
             write decrypt-port :aad
-            mac: take/last/part data 16
-            data: read write decrypt-port data
-            unless equal? mac take decrypt-port [
-                log-error "Failed to validate MAC after decryption!"
-                cause-TLS-error 'Bad_record_MAC
+            either crypt-method = 'CHACHA20-POLY1305 [
+                mac: take/last/part data 16
+                data: read write decrypt-port data
+                unless equal? mac take decrypt-port [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
+            ] [
+                if error? data: try [take write decrypt-port data] [
+                    log-error "Failed to validate MAC after decryption!"
+                    cause-TLS-error 'Bad_record_MAC
+                ]
             ]
             trim/tail data
         ] [
@@ -768,13 +775,21 @@ decrypt-tls-record: func [
                 binary/write tail aad reduce ['UI16 (length? data) - 16]
                 write decrypt-port aad
                 log-more ["AAD:      ^[[32m" aad]
-                mac: take/last/part data 16
-                data: read write decrypt-port data
-                unless equal? mac tag: take decrypt-port [
-                    log-debug "Failed to validate MAC after decryption!"
-                    log-debug ["Expected:" mac]
-                    log-debug ["Counted: " tag]
-                    critical-error: 'Bad_record_MAC
+                either crypt-method = 'CHACHA20-POLY1305 [
+                    mac: take/last/part data 16
+                    data: read write decrypt-port data
+                    unless equal? mac tag: take decrypt-port [
+                        log-debug "Failed to validate MAC after decryption!"
+                        log-debug ["Expected:" mac]
+                        log-debug ["Counted: " tag]
+                        critical-error: 'Bad_record_MAC
+                    ]
+                ] [
+                    if error? data: try [take write decrypt-port data] [
+                        log-debug "Failed to validate MAC after decryption!"
+                        critical-error: 'Bad_record_MAC
+                        data: copy #{}
+                    ]
                 ]
             ] [
                 if block-size [
@@ -1714,6 +1729,9 @@ prepare-client-hello: function [
         unless session-id [
             binary/write session-id: make binary! 32 [RANDOM-BYTES 32]
         ]
+        unless locale-random [
+            binary/write locale-random: make binary! 32 [RANDOM-BYTES 32]
+        ]
         binary/write out [
             UI8 22
             UI16 769
@@ -1721,7 +1739,7 @@ prepare-client-hello: function [
             UI8 1
             UI24 :length-message
             UI16 :legacy-version
-            RANDOM-BYTES 32
+            :locale-random
             UI8BYTES :session-id
             UI16BYTES :suported-cipher-suites-binary
             UI8 1
@@ -1729,7 +1747,6 @@ prepare-client-hello: function [
             UI16BYTES :extensions
         ]
         out/buffer: head out/buffer
-        locale-random: copy/part (at out/buffer 12) 32
         TLS-update-messages-hash/part ctx (at out/buffer 6) (4 + length-message)
         log-more [
             "W[" ctx/seq-write "] Bytes:" length? out/buffer "=>"
