@@ -41,6 +41,8 @@ TLS-context: context [
     cipher-suite:   none
     cipher-spec-set: 0     ;stores state of cipher spec exchange (0 = none, 1 = client, 2 = both)
     ecdh-group:     none   ;EllipticCurve group used to create key_share
+    share-groups:   none   ;groups of all key_shares sent by the client
+    mlkem-key:      none   ;ML-KEM key pair of the client's hybrid key_share
 
     ;- values defined inside TLS-init-cipher-suite:
     key-method:            ; one of: [RSA DH_DSS DH_RSA DHE_DSS DHE_RSA]

@@ -157,6 +157,9 @@ Rebol [
     bp512r1:    0#1C
     curve25519: 0#1D ;? or x25519
     curve448:   0#1E ;? or x448
+    ;; hybrid post-quantum group (TLS1.3 only): ML-KEM-768 + X25519
+    ;; https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/
+    X25519MLKEM768: 0#11EC
 ] 'EllipticCurves
 
 *HashAlgorithm: enum [

@@ -80,7 +80,7 @@ summary: does [
 ;;=============================================================================
 
 unset in system/schemes 'tls
-tls: do %build/prot-tls.reb
+tls: import %build/prot-tls.reb
 ;; make the module's internal functions visible to the tests
 resolve/extend/all system/contexts/user tls
 
@@ -340,6 +340,8 @@ group "TLS1.2 ServerKeyExchange"
 ;; an ECDHE_ECDSA ServerKeyExchange message signed by the server's key
 ecdsa-key-exchange: func [
 	"Makes a client context and a signed ServerKeyExchange message"
+	/group "Named group sent by the server (default: secp256r1)"
+	 id [integer!]
 	/local ctx cert-key params signature
 ][
 	ctx: new-TLS-context [
@@ -352,7 +354,7 @@ ecdsa-key-exchange: func [
 	]
 	;; server's ECDHE parameters (curve type, named curve, public key)
 	params: binary/write make binary! 200 compose [
-		UI8 3  UI16 0#0017  UI8BYTES (ecdh/public ecdh/init none 'secp256r1)
+		UI8 3  UI16 (any [id 0#0017])  UI8BYTES (ecdh/public ecdh/init none 'secp256r1)
 	]
 	;; signed using the certificate's key
 	cert-key: ecdh/init none 'secp256r1
@@ -376,6 +378,11 @@ ecdsa-key-exchange: func [
 	change back tail msg 255 - last msg ;= damage the signature
 	e: try [decode-server-key-exchange ctx msg]
 	all [error? e  did find form e "Decode error"]
+]
+
+--test-- "ServerKeyExchange with hybrid group is refused" [
+	set [ctx msg] ecdsa-key-exchange/group 0#11EC ;= X25519MLKEM768 (TLS1.3 only)
+	error? try [decode-server-key-exchange ctx msg/buffer]
 ]
 
 --test-- "ServerKeyExchange with extra bytes is refused" [
@@ -778,6 +785,7 @@ client-after-hello: func ["Makes a client context waiting for ServerHello" /loca
 		version:          0#0303
 		state-prev:       'CLIENT_HELLO
 		ecdh-group:       'curve25519
+		share-groups:     [curve25519]
 		context-messages: reduce ['CLIENT_HELLO #{01000000}]
 	]
 	ctx/dh-key: ecdh/init none 'curve25519
@@ -868,6 +876,111 @@ random-with-end: func ["Makes server random ending with given bytes" tail-bytes 
 	is? bad []
 ]
 
+
+
+group "Hybrid key exchange (X25519MLKEM768)"
+
+;; Returns a client context, which sent ClientHello
+hello-client: func ["Makes a client context after sending ClientHello" /local ctx][
+	ctx: new-TLS-context [
+		tcp-port: make port! [scheme: 'tcp host: "localhost" port: 443]
+		version:  0#0303
+	]
+	TLS-init-context ctx
+	prepare-client-hello ctx
+	ctx
+]
+;; Key shares sent in the client's ClientHello
+client-key-shares: func ["Returns key_share of the ClientHello" ctx [object!] /local data][
+	data: binary/read binary head ctx/out/buffer [
+		UI8 UI16 UI16 UI8 UI24 ;= record and handshake header
+		UI16 BYTES 32 UI8BYTES UI16BYTES UI8BYTES
+		UI16BYTES              ;= extensions
+	]
+	select decode-extensions new-TLS-context [server?: true] last data 'key_share
+]
+;; Runs ClientHello -> ServerHello between a new client and server and
+;; returns both contexts with derived handshake secrets
+hybrid-handshake: func ["Makes key agreement between client and server" /local client server msg][
+	client: hello-client
+	server: new-TLS-context [server?: true state: 'CLIENT_HELLO]
+	server/context-messages: copy/deep client/context-messages
+	decode-client-hello server copy skip head client/out/buffer 9 ;= ClientHello body
+	prepare-server-hello server
+	msg: copy skip head server/out/buffer 5 ;= ServerHello handshake message
+	TLS-key-expansion server
+	change-state client 'SERVER_HELLO
+	TLS-update-messages-hash client msg
+	decode-server-hello client skip msg 4
+	reduce [client server]
+]
+
+either find supported-groups 'X25519MLKEM768 [
+	--test-- "client sends hybrid and X25519 key shares" [
+		shares: client-key-shares hello-client
+		is? reduce [shares/1 length? shares/2 shares/3 length? shares/4] [X25519MLKEM768 1216 curve25519 32]
+	]
+
+	--test-- "hybrid key agreement" [
+		set [client server] hybrid-handshake
+		share: select server-hello-extensions server 'key_share
+		is? reduce [
+			share/1
+			length? share/2
+			client/handshake-secret == server/handshake-secret
+			client/mlkem-key
+		] [X25519MLKEM768 1120 #(true) #(none)]
+	]
+
+	--test-- "server without ML-KEM uses the X25519 share (no HelloRetryRequest)" [
+		groups: copy supported-groups
+		client: hello-client
+		tls-config [groups: [curve25519 secp256r1]]
+		server: new-TLS-context [server?: true state: 'CLIENT_HELLO]
+		server/context-messages: copy/deep client/context-messages
+		decode-client-hello server copy skip head client/out/buffer 9
+		prepare-server-hello server
+		tls-config compose/only [groups: (groups)]
+		share: select server-hello-extensions server 'key_share
+		is? reduce [server/hello-retry-request share/1 length? share/2] [#(none) curve25519 32]
+	]
+
+	--test-- "after HelloRetryRequest only the requested share is sent" [
+		ctx: new-TLS-context [
+			tcp-port:            make port! [scheme: 'tcp host: "localhost" port: 443]
+			version:             0#0303
+			ecdh-group:          'X25519MLKEM768
+			hello-retry-request: true
+		]
+		TLS-init-context ctx
+		prepare-client-hello ctx
+		shares: client-key-shares ctx
+		is? reduce [length? shares shares/1] [2 X25519MLKEM768]
+	]
+
+	--test-- "ServerHello with invalid hybrid share is refused" [
+		ctx: hello-client
+		change-state ctx 'SERVER_HELLO
+		binary/write data: make binary! 40 [UI16 0#11EC UI16BYTES #{0102030405}]
+		e: try [decode-server-hello ctx server-hello-msg data]
+		all [error? e  did find form e "Illegal parameter"]
+	]
+
+	--test-- "ClientHello with invalid hybrid share is refused" [
+		server: new-TLS-context [server?: true state: 'CLIENT_HELLO]
+		server/extensions: make map! reduce [
+			'supported_versions [0#0304]
+			'key_share reduce ['X25519MLKEM768 append/dup copy #{} 255 1216] ;= fails the modulus check
+		]
+		server/session-id: #{}
+		server/cipher-suite: 0#1301
+		TLS-init-cipher-suite server
+		e: try [prepare-server-hello server]
+		all [error? e  did find form e "Illegal parameter"]
+	]
+][
+	--skip-- "ML-KEM is not available"
+]
 
 
 group "Certificate validation"

@@ -416,19 +416,40 @@ prepare-client-hello: function [
         ;]
 
         ;- TLS1.3 - key_share
-        ; so far sending just one key....
-        curve: first supported-groups
-        dh-key:  ecdh/init none ecdh-group: any [ecdh-group curve]
-        pub-key: ecdh/public dh-key ;= shared secret
-        curve:  *EllipticCurves/:ecdh-group
+        ;; A share for the preferred (or HelloRetryRequest's) group. With the hybrid
+        ;; group there is also a plain X25519 share (using the same X25519 key, like
+        ;; browsers do), so a server without ML-KEM does not need a HelloRetryRequest.
+        ecdh-group: any [ecdh-group first supported-groups]
+        share-groups: reduce [ecdh-group]
+        either ecdh-group = 'X25519MLKEM768 [
+            mlkem-key: generate 'ml-kem-768
+            dh-key:    ecdh/init none 'curve25519
+            pub-key:   join mlkem-key/public ecdh/public dh-key ;= 1184 + 32 bytes
+        ][
+            mlkem-key: none
+            dh-key:    ecdh/init none ecdh-group
+            pub-key:   ecdh/public dh-key
+        ]
+        curve: *EllipticCurves/:ecdh-group
         key-share: clear #{}
         binary/write key-share [
             UI16      :curve
             UI16BYTES :pub-key
         ]
-        ;?? dh-key
+        if all [
+            mlkem-key
+            not hello-retry-request ;= after HRR there must be only the requested share
+            find supported-groups 'curve25519
+        ][
+            pub-key: ecdh/public dh-key
+            binary/write tail key-share [
+                UI16      0#001D ;= curve25519
+                UI16BYTES :pub-key
+            ]
+            append share-groups 'curve25519
+        ]
         encode-extension/length extensions 51 key-share 
-        log-debug ["Client key_share:" *EllipticCurves/name curve "public:" pub-key]
+        log-debug ["Client key_share:" mold share-groups]
 
         ;- Other extensions...
         append extensions #{
@@ -621,7 +642,7 @@ decode-server-hello: function [
                 unless all [
                     group
                     find supported-groups group
-                    group <> ecdh-group
+                    not find share-groups group
                 ][
                     log-error ["Invalid group requested in HelloRetryRequest:" extensions/key_share]
                     cause-TLS-error 'Illegal_parameter
@@ -642,7 +663,11 @@ decode-server-hello: function [
                 unless all [
                     handle? dh-key
                     block? extensions/key_share
-                    extensions/key_share/1 = ecdh-group
+                    find share-groups group: extensions/key_share/1
+                    any [
+                        group <> 'X25519MLKEM768
+                        1120 == length? extensions/key_share/2 ;= ciphertext + X25519 key
+                    ]
                 ][
                     log-error "Missing or invalid key_share in TLS1.3 ServerHello!"
                     cause-TLS-error 'Illegal_parameter
@@ -650,7 +675,13 @@ decode-server-hello: function [
                 log-info "Using TLS v1.3"
                 version: 0#0304
                 TLS13?: true
-                pre-secret: ecdh/secret dh-key extensions/key_share/2
+                share: extensions/key_share/2
+                pre-secret: either group = 'X25519MLKEM768 [
+                    ;; ML-KEM shared secret first, then X25519 (reversed order in this group)
+                    join mlkem/decaps mlkem-key/private copy/part share 1088
+                         ecdh/secret dh-key skip share 1088
+                ][  ecdh/secret dh-key share ]
+                mlkem-key: none ;= not needed anymore
                 log-more ["Elyptic curve^[[1m" extensions/key_share/1 "^[[22mdata (pre-secret):" pre-secret]
                 TLS-key-expansion ctx
             ]

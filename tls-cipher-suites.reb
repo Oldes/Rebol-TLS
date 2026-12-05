@@ -142,11 +142,25 @@ supported-signature-algorithms: #{
 ;0602 ; SHA512 DSA
 }
 
+group-available?: func [
+    ;; Returns TRUE if the group (a curve or a hybrid group) can be used.
+    group [word!]
+][
+    did any [
+        find system/catalog/elliptic-curves group
+        all [
+            group = 'X25519MLKEM768
+            find system/catalog/elliptic-curves 'curve25519
+            attempt [generate 'ml-kem-768]
+        ]
+    ]
+]
+
 supported-elliptic-curves: make binary! 22
 supported-groups: make block! 12
 foreach curve system/schemes/tls/spec/supported-groups [
-    ;; Collect only curves, which are available.
-    if find system/catalog/elliptic-curves curve [
+    ;; Collect only groups, which are available.
+    if group-available? curve [
         append supported-groups curve
         binary/write tail supported-elliptic-curves [UI16BE :*EllipticCurves/:curve]
     ]

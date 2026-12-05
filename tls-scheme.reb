@@ -53,7 +53,8 @@ do-TLS-open: func [
             TCP-port: conn
             certificates: none
             private-key:  none
-            elliptic-curves: decode-list *EllipticCurves :supported-elliptic-curves _
+            ;; curves for the TLS1.2 ServerKeyExchange (hybrid groups are TLS1.3 only)
+            elliptic-curves: exclude decode-list *EllipticCurves :supported-elliptic-curves _ [X25519MLKEM768]
             version: *Protocol-version/TLS1.2
             accepted: make block! 4 ;; client TLS ports with finished handshake (see `pick`)
         ]
@@ -267,8 +268,8 @@ tls-config: func [
                     clear supported-elliptic-curves
                     clear supported-groups
                     foreach curve :value [
-                        ;; Collect only curves, which are available.
-                        if find system/catalog/elliptic-curves curve [
+                        ;; Collect only groups, which are available.
+                        if group-available? curve [
                             append supported-groups curve
                             binary/write tail supported-elliptic-curves [UI16BE :*EllipticCurves/:curve]
                         ]
@@ -302,7 +303,8 @@ sys/make-scheme [
     title: "TLS protocol v1.3"
     spec:  make system/standard/port-spec-net [
         supported-groups: [
-        ;;  curves in the prefered order!
+        ;;  groups in the prefered order!
+            X25519MLKEM768 ;0#11EC Hybrid post-quantum (ML-KEM-768 + X25519), TLS1.3 only.
             curve25519 ;0#001D Very strong security with high performance.
             curve448   ;0#001E Stronger security than curve25519, but slower.
             secp521r1  ;0#0019 Very high security but slower than curve25519.

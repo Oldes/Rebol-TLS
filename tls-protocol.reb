@@ -193,18 +193,18 @@ decode-cipher-suites: function [
 decode-list: function[
     ;; Decodes a length-prefixed binary list of integer values for protocol extensions or cipher details.
     *group [object!]
-    bin    [object! binary!]
+    bin    [handle! object! binary!] ;; binary, or a bincode (handle! in newer Rebol versions)
     len    [word! none!]
 ][
-    either object? bin [
+    either binary? bin [
+        bytes: length? bin
+        bin: binary bin
+    ][
         bytes: binary/read bin len
         if bytes != length? bin/buffer [
             log-error ["Invalid length of the" *group/title* "extension!"]
             cause-TLS-error 'Decode_error
         ]
-    ][
-        bytes: length? bin
-        bin: binary bin
     ]
     num: bytes >> 1
     out: make block! num

@@ -153,17 +153,36 @@ prepare-server-hello: function [
 
             ;- TLS1.3 - key_share
             key_share: make binary! 32
-            curve: extensions/key_share/1  ;; should be name of the known curve
-            either find supported-groups curve [
-                dh-key:  ecdh/init none curve
-                pub-key: ecdh/public dh-key
+            ;; first group in the server's preference order, for which the client sent a share
+            curve: none
+            foreach group supported-groups [
+                if find extensions/key_share group [curve: group break]
+            ]
+            either curve [
+                share: select extensions/key_share curve ;= [group share ...]
+                either curve = 'X25519MLKEM768 [
+                    ;; client's share is the ML-KEM public key + X25519 public key
+                    if any [
+                        1216 <> length? share
+                        error? enc: try [mlkem copy/part share 1184]
+                    ][
+                        log-error "Invalid X25519MLKEM768 key_share!"
+                        cause-TLS-error 'Illegal_parameter
+                    ]
+                    dh-key:     ecdh/init none 'curve25519
+                    pub-key:    join enc/ciphertext ecdh/public dh-key
+                    pre-secret: join enc/shared ecdh/secret dh-key skip share 1184
+                ][
+                    dh-key:     ecdh/init none curve
+                    pub-key:    ecdh/public dh-key
+                    pre-secret: ecdh/secret dh-key share
+                ]
+                log-more ["Key share group^[[1m" curve "^[[22mdata (pre-secret):" pre-secret]
                 curve:  *EllipticCurves/:curve ;; convert to integer
                 binary/write key_share [
                     UI16      :curve
                     UI16BYTES :pub-key
                 ]
-                pre-secret: ecdh/secret dh-key extensions/key_share/2
-                log-more ["Elyptic curve^[[1m" extensions/key_share/1 "^[[22mdata (pre-secret):" pre-secret]
                 ctx/hello-retry-request: none
             ][
                 change-state ctx 'SERVER_HELLO_RETRY
@@ -457,10 +476,13 @@ decode-client-hello: function [
     if all [
         block? ctx/extensions/supported_groups
         block? ctx/extensions/key_share
-        none? find ctx/extensions/supported_groups ctx/extensions/key_share/1
     ][
-        log-error ["Key_share type^[[22m" ctx/extensions/key_share/1 "^[[1mthat is not listed in supported_groups!"]
-        cause-TLS-error 'Illegal_parameter
+        foreach [group share] ctx/extensions/key_share [
+            unless find ctx/extensions/supported_groups group [
+                log-error ["Key_share type^[[22m" group "^[[1mthat is not listed in supported_groups!"]
+                cause-TLS-error 'Illegal_parameter
+            ]
+        ]
     ]
     ;if groups: select ctx/extensions 'supported_groups [
     ;]

@@ -28,6 +28,8 @@ decode-server-key-exchange: function [
             if any [
                 3 <> ECCurveType
                 none? curve: *EllipticCurves/name ECCurve
+                ;; only real curves (hybrid groups like X25519MLKEM768 are TLS1.3 only)
+                not find system/catalog/elliptic-curves curve
             ][
                 log-error ["Unsupported ECurve type:" ECCurveType ECCurve ]
                 cause-TLS-error critical-error: 'User_cancelled
