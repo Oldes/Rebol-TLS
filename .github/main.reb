@@ -7,9 +7,9 @@ nest: %Rebol-TLS.nest
 ;host: 'rebol     ;-- no build step: the job installs Rebol instead of Siskin
 on: [
 	push [
-		branches: [master]
+		branches: [main]
 	]
-	pull_request [branches: [master]]
+	pull_request [branches: [main]]
 ]
 jobs: [
 	windows []
