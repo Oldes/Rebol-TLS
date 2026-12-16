@@ -1,29 +1,113 @@
-name: 'Rebol-TLS CI'
+#########################################################
+# This file is generated using make-workflow.r3 script! #
+#########################################################
+
+name: Rebol-TLS CI
 on:
-  # Triggers the workflow on push or pull request events but only for the main branch
   push:
-    branches: [ main ]
+    branches:
+      - master
+    paths-ignore:
+      - "**.md"
+      - LICENSE*
+      - .gitignore
+      - .gitattributes
+      - .editorconfig
   pull_request:
-    branches: [ main ]
+    branches:
+      - master
+    paths-ignore:
+      - "**.md"
+      - LICENSE*
+      - .gitignore
+      - .gitattributes
+      - .editorconfig
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
 jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Install Siskin Builder
+      uses: oldes/install-siskin@latest
+
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
+
+    - name: "[BUILD] Preprocess Rebol/TLS module"
+      run: ./siskin Rebol-TLS.nest prot-tls.reb
+
+    - name: "[TEST] unit-tests.r3"
+      run: ./siskin --script unit-tests.r3
+
+    - name: "[TEST] ci-test.r3"
+      run: ./siskin --script ci-test.r3
+
   linux:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@v5
 
-    - name: Install Rebol for the test
-      uses: oldes/install-rebol@v3.22.1
+    - name: Install Siskin Builder
+      uses: oldes/install-siskin@latest
+
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
+
+    - name: "[BUILD] Preprocess Rebol/TLS module"
+      run: ./siskin Rebol-TLS.nest prot-tls.reb
+
+    - name: "[TEST] unit-tests.r3"
+      run: ./siskin --script unit-tests.r3
+
+    - name: "[TEST] ci-test.r3"
+      run: ./siskin --script ci-test.r3
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Install Siskin Builder
+      uses: oldes/install-siskin@latest
       with:
-        product: Bulk
+        arch: aarch64
 
-    - name: Test TLS unit tests
-      run:  ./rebol3 unit-tests.r3
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
 
-    - name: Test TLS scheme
-      run:  ./rebol3 ci-test.r3
+    - name: "[BUILD] Preprocess Rebol/TLS module"
+      run: ./siskin Rebol-TLS.nest prot-tls.reb
+
+    - name: "[TEST] unit-tests.r3"
+      run: ./siskin --script unit-tests.r3
+
+    - name: "[TEST] ci-test.r3"
+      run: ./siskin --script ci-test.r3
 
