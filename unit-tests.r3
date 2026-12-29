@@ -1154,4 +1154,47 @@ rsa-private: load %certs/MyKey.key
 	did all [error? e  find form e "Decrypt error"]
 ]
 
+group "dispatch-event"
+
+event-log: copy []
+tls-with-parent: func [
+	"Returns a TLS port with a parent port, which is logging its events"
+	/local port
+][
+	clear event-log
+	port: make port! [scheme: 'tls host: "localhost" port: 1]
+	port/parent: make port! [scheme: 'tls host: "parent" port: 1]
+	port/parent/awake: func [event][
+		repend event-log ['parent event/type event/port/spec/host]
+		true
+	]
+	port
+]
+
+--test-- "own awake function is used even when there is a parent" [
+	port: tls-with-parent
+	port/awake: func [event][
+		repend event-log ['own event/type event/port/spec/host]
+		true
+	]
+	dispatch-event 'read port
+	wait [port 0.5]
+	is? event-log [own read "localhost"]
+]
+
+--test-- "parent's awake function is used when there is no own one" [
+	port: tls-with-parent
+	dispatch-event 'read port
+	is? event-log [parent read "localhost"]
+]
+
+--test-- "event is queued when there is no parent" [
+	port: tls-with-parent
+	port/parent: none
+	port/awake: func [event][append event-log event/type true]
+	dispatch-event 'wrote port
+	wait [port 0.5]
+	is? event-log [wrote]
+]
+
 summary

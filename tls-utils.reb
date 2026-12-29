@@ -39,17 +39,19 @@ assert-prev-state: function [
 ]
 
 dispatch-event: function [
-    ;; Sends an event to a target port or parent to notify of protocol-related status changes or actions.
+    ;; Sends an event to a target port or its parent to notify of protocol-related status changes or actions.
     event  [word!]
     target [port!]
 ][
     log-debug ["Send-event:^[[1m" pad event 8 "^[[m->" target/spec/ref]
     either all [
+        not any-function? :target/awake
         port? target/parent
-        function? :target/parent/awake
-    ][  ;; If there is parent scheme, send the event to its awake function 
+        any-function? :target/parent/awake
+    ][  ;; If the target has no own awake function, but there is a parent scheme with it,
+        ;; send the event to the parent's one (used when a connection is upgraded using STARTTLS)
         target/parent/awake make event! [ type: event port: target ]
-    ][  ;; If not, insert the event into the system port's que
+    ][  ;; If not, insert the event into the system port's queue
         insert system/ports/system make event! [ type: event port: target ]
     ]
 ]
