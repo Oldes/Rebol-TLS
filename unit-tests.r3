@@ -698,6 +698,66 @@ server/awake: func [event [event!] /local client][
 	] [#(false) #(true)]
 ]
 
+--test-- "session tickets are not reported as empty reads" [
+	ticket-server: open [
+		scheme: 'tls
+		port:   18437
+		config: [certificates: %certs/MyCertificate.crt private-key: %certs/MyKey.key]
+	]
+	ticket-steps: none
+	ticket-server/awake: func [event [event!] /local client][
+		if event/type = 'accept [
+			client: first event/port
+			client/awake: func [event [event!] /local port ctx][
+				port: event/port
+				switch event/type [
+					read [
+						;; send only a NEW_SESSION_TICKET message
+						ctx: port/extra
+						ticket-steps: copy ["220 " "hello"]
+						binary/init ctx/out none
+						encode-handshake-record ctx #{04000010 00001C20 00000000 0100 0002AABB 0000}
+						do-TCP-write ctx
+					]
+					wrote [
+						unless empty? ticket-steps [
+							wait 0.05 ;= so the client receives it separately
+							write port take ticket-steps
+						]
+					]
+					close [close port]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	events: copy []
+	received: copy ""
+	client: open tls://localhost:18437
+	client/awake: func [event [event!] /local port][
+		port: event/port
+		append events event/type
+		switch event/type [
+			connect [write port "EHLO" false]
+			wrote   [read port false]
+			read    [
+				;; like SMTP and POP3 schemes, does not ask for more when there are no data
+				if empty? port/data [return false]
+				append received to string! port/data
+				clear port/data
+				either received = "220 hello" [true][read port false]
+			]
+			error close [true]
+		]
+	]
+	result: wait [client 2]
+	try [close client]
+	try [close ticket-server]
+	is? reduce [port? result received events] [#(true) "220 hello" [connect wrote read read]]
+]
+
 --test-- "data received with client's FINISHED are reported on the first read" [
 	events: copy []
 	app: make port! [scheme: 'test-sink]

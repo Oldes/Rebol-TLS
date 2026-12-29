@@ -83,6 +83,14 @@ TLS-client-awake: function [
                             return false
                         ]
 
+                        if empty? ctx/port-data [
+                            ;; There were no application data, just a post-handshake message
+                            ;; (like NEW_SESSION_TICKET), so keep reading without notifying
+                            ;; the higher layer.
+                            read TCP-port
+                            return false
+                        ]
+
                         dispatch-event 'read TLS-port
                         return true ;= wake up
                     ]
