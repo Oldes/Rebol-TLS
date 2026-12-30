@@ -57,11 +57,26 @@ TLS-client-awake: function [
             error: try [
                 log-debug ["READ TCP" length? TCP-port/data "bytes proto-state:" ctx/protocol]
                 ;@@ This part deserves a serious review!                         
+                received:  length? ctx/port-data
                 complete?: TLS-read-data ctx TCP-port/data
                 ;? port
                 if ctx/critical-error [ cause-TLS-error ctx/critical-error ]
                 log-debug ["Read complete?" complete? "protocol:" ctx/protocol "state:" ctx/state]
                 unless complete? [
+                    if all [
+                        ctx/state    = 'APPLICATION
+                        ctx/protocol = 'APPLICATION
+                        received < length? ctx/port-data
+                    ][
+                        ;; The last record is not complete yet, but there are new decrypted data from
+                        ;; the previous ones, so don't let the higher layer wait for them.
+                        ;; Only the unfinished record is kept, so the input buffer cannot grow.
+                        ctx/rest: copy ctx/in/buffer
+                        binary/init ctx/in none
+                        TLS-port/data: ctx/port-data
+                        dispatch-event 'read TLS-port
+                        return true ;= wake up
+                    ]
                     read TCP-port
                     return false
                 ]
@@ -257,9 +272,6 @@ TLS-read-data: function [
                 ; first one, as it's the most common
                 assert-prev-state ctx [APPLICATION ALERT FINISHED NEW_SESSION_TICKET]
                 ;prin "Application " ?? data
-                ;@@ TODO: the parent scheme (HTTPS) should be notified here,
-                ;@@ that there are already some decrypted data available!   
-                ;@@ Now it is awaked only when data are complete :-/        
             ]
             HANDSHAKE [
                 ; process the handshake message, set `critical-error` if there is any

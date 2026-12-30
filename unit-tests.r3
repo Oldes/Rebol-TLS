@@ -758,6 +758,64 @@ server/awake: func [event [event!] /local client][
 	is? reduce [port? result received events] [#(true) "220 hello" [connect wrote read read]]
 ]
 
+--test-- "data are reported even when the next record is not complete" [
+	partial-server: open [
+		scheme: 'tls
+		port:   18438
+		config: [certificates: %certs/MyCertificate.crt private-key: %certs/MyKey.key]
+	]
+	partial-data: none
+	partial-server/awake: func [event [event!] /local client][
+		if event/type = 'accept [
+			client: first event/port
+			client/awake: func [event [event!] /local port ctx][
+				port: event/port
+				switch event/type [
+					read [
+						;; prepare two records, but send only the first one and a part of the second
+						ctx: port/extra
+						binary/init ctx/out none
+						prepare-application-data ctx "first"
+						prepare-application-data ctx "second"
+						partial-data: copy head ctx/out/buffer
+						binary/init ctx/out none
+						write ctx/tcp-port take/part partial-data (length? partial-data) - 10
+					]
+					wrote [
+						unless empty? partial-data [
+							wait 0.05 ;= so the client receives it separately
+							write port/extra/tcp-port take/part partial-data 10
+						]
+					]
+					close [close port]
+				]
+				false
+			]
+			read client
+		]
+		false
+	]
+	received: copy []
+	client: open tls://localhost:18438
+	client/awake: func [event [event!] /local port][
+		port: event/port
+		switch event/type [
+			connect [write port "hello" false]
+			wrote   [read port false]
+			read    [
+				append received to string! port/data
+				clear port/data
+				either 2 = length? received [true][read port false]
+			]
+			error close [true]
+		]
+	]
+	result: wait [client 2]
+	try [close client]
+	try [close partial-server]
+	is? reduce [port? result received] [#(true) ["first" "second"]]
+]
+
 --test-- "data received with client's FINISHED are reported on the first read" [
 	events: copy []
 	app: make port! [scheme: 'test-sink]

@@ -7,7 +7,7 @@ Rebol [
     Author: "Oldes"
     License: MIT ;= SPDX-License-Identifier
     Home:    https://github.com/Oldes/Rebol-TLS
-    Version: 0.15.1
+    Version: 0.15.2
     Date:    30-Dec-2026
     Needs:   3.22.21 ;; Changes in cryptography!
 ]
